@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>FocusHub Pro | Performance Suite</title>
+    <style>
+        :root {
+            --primary: #4a90e2;
+            --secondary: #2ecc71;
+            --warning: #f39c12;
+            --bg: #f4f7f6;
+            --card: #ffffff;
+            --text: #333;
+        }
+
+        .dark-theme {
+            --bg: #1a1a1a;
+            --card: #2d2d2d;
+            --text: #f4f4f4;
+        }
+
+        body { font-family: 'Segoe UI', sans-serif; background: var(--bg); color: var(--text); transition: 0.3s; padding: 20px; }
+        .container { max-width: 900px; margin: auto; }
+        
+        .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 20px; }
+        .card { background: var(--card); padding: 20px; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.1); margin-bottom: 20px; }
+
+        /* Performance Table UI */
+        .stats-table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 0.9rem; }
+        .stats-table th, .stats-table td { padding: 10px; text-align: left; border-bottom: 1px solid #eee; }
+        .dark-theme .stats-table td { border-bottom: 1px solid #444; }
+
+        /* UI Elements */
+        .timer-display { font-size: 3.5rem; font-weight: bold; text-align: center; color: var(--primary); }
+        .distraction-count { font-size: 2.5rem; font-weight: bold; color: var(--warning); text-align: center; }
+        .sound-btn { background: #eee; border: 1px solid #ddd; padding: 10px; border-radius: 8px; cursor: pointer; width: 100%; margin-bottom: 5px; }
+        .task-input { display: flex; gap: 5px; margin-bottom: 15px; }
+        input { flex: 1; padding: 10px; border-radius: 8px; border: 1px solid #ddd; background: var(--card); color: var(--text); }
+        ul { list-style: none; padding: 0; }
+        li { background: rgba(0,0,0,0.03); margin-bottom: 8px; padding: 10px; border-radius: 8px; display: flex; justify-content: space-between; border-left: 4px solid var(--primary); }
+        button { border-radius: 8px; border: none; cursor: pointer; font-weight: bold; }
+        .btn-main { background: var(--primary); color: white; padding: 10px 15px; }
+    </style>
+</head>
+<body id="body">
+
+<div class="container">
+    <header style="display:flex; justify-content:space-between; align-items:center; margin-bottom:20px;">
+        <h1>FocusHub <span style="font-weight:300">Pro</span></h1>
+        <button onclick="toggleTheme()" style="background:#555; color:white; padding:8px 12px;">🌓 Theme</button>
+    </header>
+
+    <div class="grid">
+        <div>
+            <div class="card">
+                <h3>Focus Timer</h3>
+                <div class="timer-display" id="timer">25:00</div>
+                <div style="display:flex; gap:10px; justify-content:center; margin-top:10px;">
+                    <button class="btn-main" id="startBtn" onclick="toggleTimer()">Start</button>
+                    <button onclick="resetTimer()" style="padding:10px;">Reset</button>
+                </div>
+            </div>
+            <div class="card">
+                <h3>Focus Sounds</h3>
+                <button class="sound-btn" onclick="playNoise('rain')">🌧️ Rain Noise</button>
+                <button class="sound-btn" onclick="playNoise('stop')" style="background:#ff5e5e; color:white;">🛑 Stop</button>
+                <input type="range" style="width:100%" id="volume" min="0" max="1" step="0.1" value="0.5" onchange="updateVolume()">
+            </div>
+        </div>
+
+        <div>
+            <div class="card">
+                <h3>Study Tasks</h3>
+                <div class="task-input">
+                    <input type="text" id="taskInput" placeholder="New task...">
+                    <button class="btn-main" onclick="addTask()">Add</button>
+                </div>
+                <ul id="taskList"></ul>
+            </div>
+            <div class="card">
+                <h3 style="color:var(--warning)">Distractions</h3>
+                <div class="distraction-count" id="distractCount">0</div>
+                <button onclick="logDistraction()" style="width:100%; background:var(--warning); color:white; padding:12px;">Log Urge</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="card">
+        <h3>Performance Summary</h3>
+        <table class="stats-table">
+            <thead>
+                <tr>
+                    <th>Session Date</th>
+                    <th>Tasks Completed</th>
+                    <th>Distractions</th>
+                </tr>
+            </thead>
+            <tbody id="performanceBody">
+                </tbody>
+        </table>
+        <button onclick="clearHistory()" style="margin-top:15px; background:none; color:var(--warning); font-size:0.8rem;">Clear All History</button>
+    </div>
+</div>
+
+<audio id="audioRain" loop src="https://www.soundjay.com/nature/rain-07.mp3"></audio>
+
+<script>
+    let timeLeft = 25 * 60;
+    let timerId = null;
+    let tasks = JSON.parse(localStorage.getItem('studyTasks')) || [];
+    let distractScore = parseInt(localStorage.getItem('distractScore')) || 0;
+    let history = JSON.parse(localStorage.getItem('studyHistory')) || [];
+    let currentAudio = null;
+
+    window.onload = () => {
+        renderTasks();
+        renderHistory();
+        document.getElementById('distractCount').innerText = distractScore;
+        if(localStorage.getItem('theme') === 'dark') toggleTheme();
+    };
+
+    function logDistraction() {
+        distractScore++;
+        document.getElementById('distractCount').innerText = distractScore;
+        localStorage.setItem('distractScore', distractScore);
+        updateHistoryEntry();
+    }
+
+    function updateHistoryEntry() {
+        const date = new Date().toLocaleDateString();
+        let entry = history.find(h => h.date === date);
+        if (!entry) {
+            entry = { date: date, tasks: 0, distractions: 0 };
+            history.push(entry);
+        }
+        entry.distractions = distractScore;
+        entry.tasks = tasks.length; // Approximate based on current list
+        localStorage.setItem('studyHistory', JSON.stringify(history));
+        renderHistory();
+    }
+
+    function renderHistory() {
+        const body = document.getElementById('performanceBody');
+        body.innerHTML = history.slice(-5).reverse().map(h => `
+            <tr>
+                <td>${h.date}</td>
+                <td>${h.tasks} Items</td>
+                <td>${h.distractions}</td>
+            </tr>
+        `).join('');
+    }
+
+    function clearHistory() {
+        if(confirm("Delete all study data?")) {
+            localStorage.clear();
+            location.reload();
+        }
+    }
+
+    // --- Reuse previous logic for Audio, Tasks, Timer, and Theme ---
+    function playNoise(type) {
+        if (currentAudio) { currentAudio.pause(); currentAudio.currentTime = 0; }
+        if (type === 'rain') {
+            currentAudio = document.getElementById('audioRain');
+            currentAudio.volume = document.getElementById('volume').value;
+            currentAudio.play();
+        }
+    }
+    function updateVolume() { if(currentAudio) currentAudio.volume = document.getElementById('volume').value; }
+    function addTask() {
+        const val = document.getElementById('taskInput').value;
+        if (!val) return;
+        tasks.push(val);
+        localStorage.setItem('studyTasks', JSON.stringify(tasks));
+        document.getElementById('taskInput').value = '';
+        renderTasks();
+        updateHistoryEntry();
+    }
+    function deleteTask(index) {
+        tasks.splice(index, 1);
+        localStorage.setItem('studyTasks', JSON.stringify(tasks));
+        renderTasks();
+    }
+    function renderTasks() {
+        document.getElementById('taskList').innerHTML = tasks.map((t, i) => `
+            <li>${t} <button onclick="deleteTask(${i})" style="background:none; color:red;">✕</button></li>
+        `).join('');
+    }
+    function toggleTimer() {
+        if (timerId) {
+            clearInterval(timerId);
+            timerId = null;
+            document.getElementById('startBtn').innerText = "Resume";
+        } else {
+            document.getElementById('startBtn').innerText = "Pause";
+            timerId = setInterval(() => {
+                if (timeLeft <= 0) {
+                    clearInterval(timerId);
+                    alert("Session complete!");
+                    return;
+                }
+                timeLeft--;
+                const mins = Math.floor(timeLeft / 60);
+                const secs = timeLeft % 60;
+                document.getElementById('timer').innerText = `${mins}:${secs.toString().padStart(2, '0')}`;
+            }, 1000);
+        }
+    }
+    function resetTimer() { 
+        clearInterval(timerId); timerId = null; timeLeft = 25 * 60; 
+        document.getElementById('timer').innerText = "25:00"; 
+        document.getElementById('startBtn').innerText = "Start";
+    }
+    function toggleTheme() {
+        document.getElementById('body').classList.toggle('dark-theme');
+        localStorage.setItem('theme', document.getElementById('body').classList.contains('dark-theme') ? 'dark' : 'light');
+    }
+</script>
+
+</body>
+</html>
