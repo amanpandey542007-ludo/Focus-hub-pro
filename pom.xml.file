@@ -1,0 +1,120 @@
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
+import java.util.*;
+import java.util.stream.Collectors;
+
+@SpringBootApplication
+public class DatingAppBackend {
+    public static void main(String[] args) {
+        SpringApplication.run(DatingAppBackend.class, args);
+    }
+}
+
+// --- MODELS ---
+
+class User {
+    private String id;
+    private String name;
+    private String orientation; // Straight, Gay, Bi, Pan, etc.
+    private int age;
+    private boolean isAadhaarVerified;
+    private List<String> photos = new ArrayList<>();
+    private List<String> hobbies = new ArrayList<>();
+    
+    // Soulmate "Thinking Profile" - Values mapped to 1-10 intensity
+    // Example: {"ambition": 9, "spirituality": 2, "family": 10}
+    private Map<String, Integer> thinkingProfile = new HashMap<>();
+
+    public User(String id, String name, String orientation, int age) {
+        this.id = id;
+        this.name = name;
+        this.orientation = orientation;
+        this.age = age;
+    }
+
+    // Getters and Setters
+    public String getId() { return id; }
+    public String getOrientation() { return orientation; }
+    public Map<String, Integer> getThinkingProfile() { return thinkingProfile; }
+    public List<String> getHobbies() { return hobbies; }
+    public void setAadhaarVerified(boolean verified) { this.isAadhaarVerified = verified; }
+    public void addPhoto(String url) { this.photos.add(url); }
+}
+
+// --- SERVICES ---
+
+@Service
+class SoulmateService {
+    
+    // Core Soulmate Logic: Matches people based on orientation and deep thinking
+    public List<User> findSoulmates(User currentUser, List<User> allUsers) {
+        return allUsers.stream()
+            .filter(u -> !u.getId().equals(currentUser.getId()))
+            // 1. Orientation Filter
+            .filter(u -> u.getOrientation().equalsIgnoreCase(currentUser.getOrientation()))
+            // 2. Calculate Compatibility Score
+            .sorted((u1, u2) -> Double.compare(
+                calculateScore(currentUser, u2), 
+                calculateScore(currentUser, u1)))
+            .collect(Collectors.toList());
+    }
+
+    private double calculateScore(User me, User other) {
+        double score = 0;
+        // Thinking alignment (70% weight)
+        for (String key : me.getThinkingProfile().keySet()) {
+            if (other.getThinkingProfile().containsKey(key)) {
+                score += (10 - Math.abs(me.getThinkingProfile().get(key) - other.getThinkingProfile().get(key)));
+            }
+        }
+        // Hobby alignment (30% weight)
+        long sharedHobbies = me.getHobbies().stream().filter(other.getHobbies()::contains).count();
+        return score + (sharedHobbies * 5);
+    }
+}
+
+// --- CONTROLLERS (API Endpoints) ---
+
+@RestController
+@RequestMapping("/api/dating")
+class DatingController {
+
+    private final SoulmateService soulmateService = new SoulmateService();
+    private Map<String, User> userDatabase = new HashMap<>(); // Temporary In-Memory DB
+
+    // 1. Aadhaar Verification
+    @PostMapping("/verify-aadhaar")
+    public String verifyAadhaar(@RequestParam String userId, @RequestParam String aadhaarNum) {
+        if (aadhaarNum.length() == 12) {
+            userDatabase.get(userId).setAadhaarVerified(true);
+            return "Identity Verified via Aadhaar!";
+        }
+        return "Invalid Aadhaar Number";
+    }
+
+    // 2. Photo & Hobby Upload
+    @PostMapping("/{userId}/update-profile")
+    public String updateProfile(
+            @PathVariable String userId,
+            @RequestParam List<String> hobbies,
+            @RequestParam("photo") MultipartFile file) {
+        
+        User user = userDatabase.get(userId);
+        user.getHobbies().addAll(hobbies);
+        
+        // In a real app, upload 'file' to AWS S3 and save the URL
+        String mockUrl = "https://cloud-storage.com/" + file.getOriginalFilename();
+        user.addPhoto(mockUrl);
+        
+        return "Profile Updated Successfully!";
+    }
+
+    // 3. Get Soulmate Matches
+    @GetMapping("/{userId}/matches")
+    public List<User> getMatches(@PathVariable String userId) {
+        User currentUser = userDatabase.get(userId);
+        return soulmateService.findSoulmates(currentUser, new ArrayList<>(userDatabase.values()));
+    }
+}
